@@ -3,6 +3,7 @@ from random import choices
 from urllib.parse import unquote
 
 import aiohttp
+from aiohttp.payload import BufferedReaderPayload
 
 from yacut.constants import DISK_PATH_PREFIX, SHORT_ID_ALPHABET
 
@@ -29,7 +30,8 @@ async def upload_file(session, token, disk_path, file):
         session, token, disk_path, REQUEST_UPLOAD_URL
     )
 
-    async with session.put(upload_url, data=file.stream) as response:
+    payload = BufferedReaderPayload(file.stream, disposition=None)
+    async with session.put(upload_url, data=payload) as response:
         response.raise_for_status()
         location = response.headers['Location']
 
