@@ -13,17 +13,18 @@ def index_view():
     short_link = None
 
     if form.validate_on_submit():
-        short_id = (form.custom_id.data or '').strip()
-        if not short_id:
-            short_id = URLMap.get_unique_short_id()
+        short_id = form.custom_id.data or ''
+        if not short_id.strip():
+            short_id = ''
 
-        url_map = URLMap(original=form.original_link.data, short=short_id)
-        db.session.add(url_map)
-        db.session.commit()
-
-        short_link = url_for(
-            'redirect_view', short_id=url_map.short, _external=True
-        )
+        try:
+            url_map = URLMap.create(form.original_link.data, short_id)
+        except ValueError as error:
+            form.custom_id.errors.append(str(error))
+        else:
+            short_link = url_for(
+                'redirect_view', short_id=url_map.short, _external=True
+            )
 
     return render_template('index.html', form=form, short_link=short_link)
 

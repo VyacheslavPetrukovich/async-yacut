@@ -1,15 +1,9 @@
-import re
+from http import HTTPStatus
 
 from flask import jsonify, request, url_for
 
-from . import app, db
-from .constants import (
-    CUSTOM_ID_PATTERN,
-    DISK_PATH_PREFIX,
-    DUPLICATE_SHORT_ID_MESSAGE,
-    INVALID_ORIGINAL_URL_MESSAGE,
-    MAX_SHORT_ID_LENGTH,
-)
+from . import app
+from .constants import DISK_PATH_PREFIX, INVALID_ORIGINAL_URL_MESSAGE
 from .error_handlers import InvalidAPIUsage
 from yacut.models import URLMap
 from yacut.yandex_disk import resolve_target_url
@@ -19,12 +13,12 @@ from yacut.yandex_disk import resolve_target_url
 async def get_original_url(short_id):
     url_map = URLMap.query.filter_by(short=short_id).first()
     if url_map is None:
-        raise InvalidAPIUsage('Указанный id не найден', 404)
+        raise InvalidAPIUsage('Указанный id не найден', HTTPStatus.NOT_FOUND)
 
     target_url = await resolve_target_url(
         url_map.original, app.config['DISK_TOKEN']
     )
-    return jsonify(url=target_url), 200
+    return jsonify(url=target_url), HTTPStatus.OK
 
 
 @app.route('/api/id/', methods=['POST'])
@@ -39,25 +33,13 @@ def create_short_url():
     if original.strip().lower().startswith(DISK_PATH_PREFIX):
         raise InvalidAPIUsage(INVALID_ORIGINAL_URL_MESSAGE)
 
-    short_id = data.get('custom_id', '')
-    if (
-        not isinstance(short_id, str)
-        or len(short_id) > MAX_SHORT_ID_LENGTH
-        or (short_id and re.fullmatch(CUSTOM_ID_PATTERN, short_id) is None)
-    ):
-        raise InvalidAPIUsage('Указано недопустимое имя для короткой ссылки')
-
-    if not short_id:
-        short_id = URLMap.get_unique_short_id()
-    elif not URLMap.is_short_id_available(short_id):
-        raise InvalidAPIUsage(DUPLICATE_SHORT_ID_MESSAGE)
-
-    url_map = URLMap(original=original, short=short_id)
-    db.session.add(url_map)
-    db.session.commit()
+    try:
+        url_map = URLMap.create(original, data.get('custom_id', ''))
+    except ValueError as error:
+        raise InvalidAPIUsage(str(error)) from error
 
     short_link = url_for(
         'redirect_view', short_id=url_map.short, _external=True
     )
 
-    return jsonify(url=original, short_link=short_link), 201
+    return jsonify(url=original, short_link=short_link), HTTPStatus.CREATED
